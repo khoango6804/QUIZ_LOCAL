@@ -11,9 +11,11 @@ from PyPDF2 import PdfReader
 from database import (
     add_cards_to_deck,
     create_deck,
+    deck_exists,
     delete_card,
     delete_deck,
     export_all_data,
+    get_all_due_cards_global,
     get_cards_by_deck,
     get_due_cards_for_deck,
     get_stats,
@@ -24,6 +26,7 @@ from database import (
     update_card,
     update_card_review,
     update_deck,
+    validate_card_payload_for_api,
 )
 
 
@@ -297,6 +300,12 @@ def dashboard() -> Any:
     return jsonify(get_stats())
 
 
+@app.route("/api/cards/due", methods=["GET"])
+def all_due_cards() -> Any:
+    """Every card due today or earlier (next_review_date <= today), with deck_title."""
+    return jsonify(get_all_due_cards_global())
+
+
 @app.route("/api/decks", methods=["GET"])
 def decks_list() -> Any:
     return jsonify(list_decks())
@@ -306,12 +315,15 @@ def decks_list() -> Any:
 def decks_create() -> Any:
     payload = request.get_json(force=True, silent=True) or {}
     title = str(payload.get("title", "")).strip()
+    category = str(payload.get("category", "")).strip()
     if not title:
-        return jsonify({"error": "Title is required."}), 400
+        return jsonify({"error": "Tiêu đề bộ thẻ là bắt buộc."}), 400
+    if not category:
+        return jsonify({"error": "Danh mục (môn học) là bắt buộc."}), 400
     deck_id = create_deck(
         title=title,
         description=str(payload.get("description", "")).strip(),
-        category=str(payload.get("category", "")).strip(),
+        category=category,
     )
     return jsonify({"id": deck_id})
 
@@ -320,13 +332,16 @@ def decks_create() -> Any:
 def decks_update(deck_id: int) -> Any:
     payload = request.get_json(force=True, silent=True) or {}
     title = str(payload.get("title", "")).strip()
+    category = str(payload.get("category", "")).strip()
     if not title:
-        return jsonify({"error": "Title is required."}), 400
+        return jsonify({"error": "Tiêu đề bộ thẻ là bắt buộc."}), 400
+    if not category:
+        return jsonify({"error": "Danh mục (môn học) là bắt buộc."}), 400
     ok = update_deck(
         deck_id=deck_id,
         title=title,
         description=str(payload.get("description", "")).strip(),
-        category=str(payload.get("category", "")).strip(),
+        category=category,
     )
     if not ok:
         return jsonify({"error": "Deck not found."}), 404
@@ -347,6 +362,8 @@ def decks_add_cards(deck_id: int) -> Any:
     cards = payload.get("cards", [])
     if not isinstance(cards, list):
         return jsonify({"error": "cards must be a list."}), 400
+    if not deck_exists(deck_id):
+        return jsonify({"error": "Bộ thẻ không tồn tại (kiểm tra ID hoặc tạo bộ mới)."}), 404
     saved = add_cards_to_deck(deck_id, cards)
     return jsonify({"saved": saved})
 
@@ -373,17 +390,18 @@ def deck_reset_schedule(deck_id: int) -> Any:
 def card_review(card_id: int) -> Any:
     payload = request.get_json(force=True, silent=True) or {}
     rating = str(payload.get("rating", "Khó"))
-    ok = update_card_review(card_id, rating)
-    if not ok:
+    result = update_card_review(card_id, rating)
+    if result is None:
         return jsonify({"error": "Card not found."}), 404
-    return jsonify({"ok": True})
+    return jsonify({"ok": True, **result})
 
 
 @app.route("/api/cards/<int:card_id>", methods=["PUT"])
 def cards_update(card_id: int) -> Any:
     payload = request.get_json(force=True, silent=True) or {}
-    if not str(payload.get("term", "")).strip() or not str(payload.get("definition", "")).strip():
-        return jsonify({"error": "term and definition are required."}), 400
+    err = validate_card_payload_for_api(payload)
+    if err:
+        return jsonify({"error": err}), 400
     ok = update_card(
         card_id,
         {
@@ -393,6 +411,8 @@ def cards_update(card_id: int) -> Any:
             "word_type": str(payload.get("word_type", "")),
             "example": str(payload.get("example", "")),
             "synonyms": str(payload.get("synonyms", "")),
+            "card_type": str(payload.get("card_type", "flashcard")),
+            "mcq_distractors": payload.get("mcq_distractors", []),
         },
     )
     if not ok:

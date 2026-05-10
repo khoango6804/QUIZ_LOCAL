@@ -1,10 +1,16 @@
 import json
+import sys
+from pathlib import Path
 from typing import Any, Dict, List
 
 import google.generativeai as genai
 import streamlit as st
 from PyPDF2 import PdfReader
 from openai import OpenAI
+
+_BACKEND = Path(__file__).resolve().parent / "backend"
+if str(_BACKEND) not in sys.path:
+    sys.path.insert(0, str(_BACKEND))
 
 from database import (
     add_cards_to_deck,

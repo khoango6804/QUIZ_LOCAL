@@ -1,4 +1,8 @@
-flask
-openai
-google-generativeai
-PyPDF2
+# Flask UI (app chính: backend/app.py)
+flask>=3.0,<4
+openai>=1.40
+google-generativeai>=0.8
+PyPDF2>=3.0
+
+# Tuỳ chọn — giao diện Streamlit ở app.py (thư mục gốc)
+streamlit>=1.28
